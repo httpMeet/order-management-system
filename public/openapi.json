@@ -1,0 +1,288 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Order Management System API",
+    "version": "1.0.0",
+    "description": "API documentation for the Order Management System developed for Aipxperts Pvt Ltd.\n\n### Business Rules\n1. Customers can only create orders using active products.\n2. Requested quantity cannot exceed available quantity.\n3. Order totals are calculated server-side.\n4. Product name and unit price are snapshotted into order_items.\n5. Stock is deducted on PENDING → CONFIRMED.\n6. Stock is restored on CONFIRMED → CANCELLED.\n7. PENDING → CANCELLED does not modify stock.\n8. Invalid status transitions return 422.\n9. Customers can only view their own orders.\n10. Administrators can view all orders.\n11. Customers cannot modify order status.\n12. Status changes create audit history records in order_status_histories."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8000",
+      "description": "Local Development Server"
+    }
+  ],
+  "paths": {
+    "/login": {
+      "post": {
+        "summary": "Authenticate User",
+        "description": "Authenticates an Administrator or Customer using email and password.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string", "format": "email", "example": "admin@example.com" },
+                  "password": { "type": "string", "example": "password" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authenticated successfully",
+            "content": {
+              "application/json": {
+                "example": {
+                  "message": "Authenticated successfully.",
+                  "user": { "id": 1, "name": "Admin", "email": "admin@example.com", "role": "admin" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials",
+            "content": {
+              "application/json": {
+                "example": { "message": "Invalid credentials." }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "summary": "Current Authenticated User",
+        "description": "Returns current user details.",
+        "responses": {
+          "200": {
+            "description": "Current user details",
+            "content": {
+              "application/json": {
+                "example": {
+                  "user": { "id": 2, "name": "Customer One", "email": "customer1@example.com", "role": "customer" }
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" }
+        }
+      }
+    },
+    "/logout": {
+      "post": {
+        "summary": "Logout User",
+        "description": "Invalidates current session.",
+        "responses": {
+          "200": {
+            "description": "Logged out successfully",
+            "content": {
+              "application/json": {
+                "example": { "message": "Logged out successfully." }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" }
+        }
+      }
+    },
+    "/products": {
+      "get": {
+        "summary": "List Products",
+        "description": "Customer sees active products only. Admin sees active + inactive products.",
+        "responses": {
+          "200": {
+            "description": "Product list",
+            "content": {
+              "application/json": {
+                "example": {
+                  "products": [
+                    { "id": 1, "name": "Keyboard", "price": "800.00", "available_quantity": 20, "is_active": true }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "description": "Unauthenticated" }
+        }
+      },
+      "post": {
+        "summary": "Create Product (Admin Only)",
+        "description": "Creates a new product.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "price", "available_quantity"],
+                "properties": {
+                  "name": { "type": "string", "example": "Monitor" },
+                  "price": { "type": "number", "minimum": 0, "example": 12000 },
+                  "available_quantity": { "type": "integer", "minimum": 0, "example": 15 },
+                  "is_active": { "type": "boolean", "default": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Product created successfully" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden (Non-Admin)" },
+          "422": { "description": "Validation error (Negative price/quantity or missing name)" }
+        }
+      }
+    },
+    "/products/{id}": {
+      "get": {
+        "summary": "View Product Details",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Product details" },
+          "401": { "description": "Unauthenticated" },
+          "404": { "description": "Product not found or inactive for customer" }
+        }
+      },
+      "put": {
+        "summary": "Update Product (Admin Only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "price": { "type": "number", "minimum": 0 },
+                  "available_quantity": { "type": "integer", "minimum": 0 },
+                  "is_active": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Product updated successfully" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden" },
+          "422": { "description": "Validation error" }
+        }
+      }
+    },
+    "/products/{id}/deactivate": {
+      "patch": {
+        "summary": "Deactivate Product (Admin Only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Product deactivated successfully" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden" }
+        }
+      }
+    },
+    "/orders": {
+      "get": {
+        "summary": "List Orders",
+        "description": "Customer sees their own orders only. Admin sees all orders across all customers.",
+        "responses": {
+          "200": { "description": "Orders list with items" },
+          "401": { "description": "Unauthenticated" }
+        }
+      },
+      "post": {
+        "summary": "Create Order (Customer Only)",
+        "description": "Creates a new order. Server calculates subtotals & totals. Product name & unit price are snapshotted into order_items. Stock is NOT deducted on creation.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["items"],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["product_id", "quantity"],
+                      "properties": {
+                        "product_id": { "type": "integer", "example": 1 },
+                        "quantity": { "type": "integer", "minimum": 1, "example": 2 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Order created successfully with PENDING status" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden (Non-Customer)" },
+          "422": { "description": "Validation error (Inactive product, requested quantity exceeds stock, or empty items)" }
+        }
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "summary": "View Order Details",
+        "description": "Customer can view their own order only. Admin can view any order.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Order details with items" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden (IDOR Protection - Customer viewing another customer's order)" }
+        }
+      }
+    },
+    "/orders/{id}/status": {
+      "patch": {
+        "summary": "Update Order Status (Admin Only)",
+        "description": "Allowed transitions: PENDING → CONFIRMED (deducts stock with row locking), PENDING → CANCELLED, CONFIRMED → COMPLETED, CONFIRMED → CANCELLED (restores stock). Creates OrderStatusHistory audit log.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": ["pending", "confirmed", "completed", "cancelled"],
+                    "example": "confirmed"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Order status updated successfully" },
+          "401": { "description": "Unauthenticated" },
+          "403": { "description": "Forbidden (Non-Admin)" },
+          "422": { "description": "Invalid transition or Insufficient stock" }
+        }
+      }
+    }
+  }
+}
